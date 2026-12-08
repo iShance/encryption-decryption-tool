@@ -11,8 +11,14 @@ import unittest
 from ciphers import (
     caesar_encrypt, caesar_decrypt,
     vigenere_encrypt, vigenere_decrypt,
+    caesar_steps, vigenere_steps,
     EMPTY_TEXT_MSG, EMPTY_KEY_MSG, CAESAR_KEY_MSG, VIGENERE_KEY_MSG,
 )
+
+
+def join_results(steps):
+    """Rebuild the output text from a list of steps."""
+    return "".join(step["result"] for step in steps)
 
 
 class TestCaesarCipher(unittest.TestCase):
@@ -138,6 +144,50 @@ class TestVigenereCipher(unittest.TestCase):
         expected = vigenere_encrypt("ATTACKATDAWN", "LEMON")
         self.assertEqual(vigenere_encrypt("ATTACKATDAWN", "lemon"), expected)
         self.assertEqual(vigenere_encrypt("ATTACKATDAWN", "  LeMoN  "), expected)
+
+
+class TestStepByStep(unittest.TestCase):
+    """Tests for the step functions used by the "Show Steps" panel."""
+
+    MESSAGE = "Attack at Dawn! xyz 123"
+
+    # The steps must always produce exactly what the real Caesar cipher produces
+    def test_caesar_steps_match_real_cipher(self):
+        encrypted = caesar_encrypt(self.MESSAGE, 3)
+        self.assertEqual(join_results(caesar_steps(self.MESSAGE, 3)), encrypted)
+        self.assertEqual(join_results(caesar_steps(encrypted, 3, decrypt=True)),
+                         caesar_decrypt(encrypted, 3))
+
+    # The steps must always produce exactly what the real Vigenère cipher produces
+    def test_vigenere_steps_match_real_cipher(self):
+        encrypted = vigenere_encrypt(self.MESSAGE, "LEMON")
+        self.assertEqual(join_results(vigenere_steps(self.MESSAGE, "LEMON")), encrypted)
+        self.assertEqual(join_results(vigenere_steps(encrypted, "LEMON", decrypt=True)),
+                         vigenere_decrypt(encrypted, "LEMON"))
+
+    # The numbers shown in the panel are correct, including wrap-around
+    def test_step_numbers(self):
+        step = caesar_steps("Z", 3)[0]
+        self.assertEqual((step["old_position"], step["shift"], step["new_position"], step["result"]),
+                         (25, 3, 2, "C"))
+        step = caesar_steps("C", 3, decrypt=True)[0]
+        self.assertEqual((step["old_position"], step["new_position"], step["result"]), (2, 25, "Z"))
+        step = vigenere_steps("A", "L")[0]
+        self.assertEqual((step["key_letter"], step["shift"], step["result"]), ("L", 11, "L"))
+
+    # Vigenère: a space gets no key letter, and the key continues after it
+    def test_vigenere_steps_skip_non_letters(self):
+        key_letters = [step["key_letter"] for step in vigenere_steps("AT TA", "ab")]
+        self.assertEqual(key_letters, ["A", "B", None, "A", "B"])
+
+    # The step functions validate input exactly like the real cipher
+    def test_steps_validate_input(self):
+        with self.assertRaises(ValueError):
+            caesar_steps("", 3)
+        with self.assertRaises(ValueError):
+            caesar_steps("HELLO", 26)
+        with self.assertRaises(ValueError):
+            vigenere_steps("HELLO", "key1")
 
 
 if __name__ == "__main__":

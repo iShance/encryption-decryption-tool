@@ -7,6 +7,7 @@ This module contains NO GUI code. It provides:
     * Input validation (raises ValueError with a clear message)
     * Caesar cipher   - encrypt / decrypt
     * Vigenère cipher - encrypt / decrypt
+    * Step-by-step breakdowns of both ciphers (for the "Show Steps" panel)
 
 Keeping the logic separate from the GUI means it can be unit-tested
 on its own (see test_ciphers.py) and reused by any interface.
@@ -33,6 +34,11 @@ def _is_upper(ch):
 def _is_lower(ch):
     """Return True if ch is an English lowercase letter a-z."""
     return "a" <= ch <= "z"
+
+
+def _is_letter(ch):
+    """Return True if ch is an English letter (A-Z or a-z)."""
+    return _is_upper(ch) or _is_lower(ch)
 
 
 def _shift_letter(ch, shift):
@@ -204,3 +210,81 @@ def vigenere_decrypt(text, key):
     Example: vigenere_decrypt("LXFOPVEFRNHR", "LEMON") -> "ATTACKATDAWN"
     """
     return _vigenere(text, key, direction=-1)
+
+
+# ---------------------------------------------------------------------------
+# Step-by-step breakdown (used by the "Show Steps" panel in the GUI)
+# ---------------------------------------------------------------------------
+#
+# These functions do the same work as the encrypt/decrypt functions above,
+# but instead of returning only the final text they return one "step" per
+# character with every number involved. The GUI just displays these steps.
+# A unit test checks that joining the step results always gives exactly the
+# same output as the real encrypt/decrypt functions.
+
+def _letter_step(ch, shift, direction, key_letter=None):
+    """Describe how one letter is shifted (all the numbers the panel shows)."""
+    old_position = ord(ch.upper()) - ord("A")                       # A=0 ... Z=25
+    new_position = (old_position + direction * shift) % ALPHABET_SIZE
+    return {
+        "char": ch,
+        "is_letter": True,
+        "key_letter": key_letter,     # Vigenère only (None for Caesar)
+        "shift": shift,
+        "old_position": old_position,
+        "new_position": new_position,
+        "result": _shift_letter(ch, direction * shift),
+    }
+
+
+def _non_letter_step(ch):
+    """Describe a non-letter: it is copied unchanged."""
+    return {
+        "char": ch,
+        "is_letter": False,
+        "key_letter": None,
+        "shift": None,
+        "old_position": None,
+        "new_position": None,
+        "result": ch,
+    }
+
+
+def caesar_steps(text, key, decrypt=False):
+    """
+    Explain caesar_encrypt (or caesar_decrypt when decrypt=True) one
+    character at a time. Returns a list of step dictionaries.
+    """
+    _validate_text(text)
+    shift = validate_caesar_key(key)
+    direction = -1 if decrypt else 1
+
+    steps = []
+    for ch in text:
+        if _is_letter(ch):
+            steps.append(_letter_step(ch, shift, direction))
+        else:
+            steps.append(_non_letter_step(ch))
+    return steps
+
+
+def vigenere_steps(text, key, decrypt=False):
+    """
+    Explain vigenere_encrypt (or vigenere_decrypt when decrypt=True) one
+    character at a time. Returns a list of step dictionaries.
+    """
+    _validate_text(text)
+    key = validate_vigenere_key(key)
+    direction = -1 if decrypt else 1
+
+    steps = []
+    key_index = 0
+    for ch in text:
+        if _is_letter(ch):
+            key_letter = key[key_index % len(key)]
+            shift = ord(key_letter) - ord("A")
+            steps.append(_letter_step(ch, shift, direction, key_letter))
+            key_index += 1                     # advance ONLY on letters
+        else:
+            steps.append(_non_letter_step(ch))
+    return steps

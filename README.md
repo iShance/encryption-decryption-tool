@@ -13,9 +13,9 @@ unittest for the tests. Nothing needs to be installed with pip.
 
 | File | Purpose |
 |------|---------|
-| `ciphers.py` | Cipher logic and input validation only. No GUI code. |
-| `app.py` | Tkinter GUI. Reads the inputs, calls `ciphers.py`, shows the results or error popups. |
-| `test_ciphers.py` | Unit tests for both ciphers (18 tests). |
+| `ciphers.py` | Cipher logic, input validation and the step-by-step breakdowns. No GUI code. |
+| `app.py` | Tkinter GUI: the main window (`EncryptionApp`) and the Show Steps panel (`StepsPanel`). Reads the inputs, calls `ciphers.py`, shows the results or error popups. |
+| `test_ciphers.py` | Unit tests for both ciphers and the step breakdowns (23 tests). |
 | `README.md` | This file. |
 
 Keeping the logic (`ciphers.py`) separate from the interface (`app.py`) means the
@@ -38,8 +38,29 @@ python app.py
 4. Click **Encrypt**. The result appears in **Ciphertext**.
 5. Click **Decrypt**. The ciphertext is decrypted back into **Decrypted Text**.
 6. Click **Clear All** to empty every field.
+7. Optional: click **Show Steps ▶** to open the step-by-step panel (see below).
 
 If the text or key is invalid, a popup explains the problem and the app keeps running.
+
+### Show Steps panel
+
+**Show Steps ▶** opens a "How it works" panel beside the main window. It explains,
+one character at a time, how the current plaintext is encrypted and then decrypted
+again. For example, `H ( 7 + 3) mod 26 = 10 → K` means H is letter number 7,
+the key adds 3, and position 10 is K.
+
+- **Caesar:** the panel also shows the whole alphabet and where each letter moves to.
+- **Vigenère:** the panel lines up the key letters under the message, so you can
+  see the key repeating and skipping spaces and punctuation.
+- **Live:** it updates as you type, change the key or switch algorithm. Invalid
+  input is explained inside the panel instead of a popup.
+- **Closing:** click **Hide Steps ◀** or the panel's X button.
+
+The panel only displays data. The numbers come from `caesar_steps()` and
+`vigenere_steps()` in `ciphers.py`, and a unit test checks that these always
+give exactly the same result as the real encrypt and decrypt functions.
+
+![Screenshot of the Show Steps panel](docs/steps-panel.png)
 
 ## How to run the tests
 
@@ -49,7 +70,7 @@ From the project folder:
 python -m unittest test_ciphers.py -v
 ```
 
-Expected result: `Ran 18 tests ... OK`.
+Expected result: `Ran 23 tests ... OK`.
 
 ## How the ciphers work
 

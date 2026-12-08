@@ -7,9 +7,15 @@ The GUI only handles user interaction (reading inputs, showing outputs,
 showing error popups). All cipher logic and validation lives in
 ciphers.py, so this file never does any encryption maths itself.
 
+It has two windows:
+    * EncryptionApp - the main window (inputs, buttons, outputs)
+    * StepsPanel    - the optional "Show Steps" panel that docks beside
+                      the main window and explains the cipher live
+
 Run with:  python app.py
 """
 
+import string
 import tkinter as tk
 from tkinter import ttk, messagebox
 
@@ -19,18 +25,27 @@ import ciphers
 # Configuration
 # ---------------------------------------------------------------------------
 
-# Each algorithm maps to its encrypt/decrypt functions and the key hint text.
+# Each algorithm maps to its functions, the key hint text, and a short
+# plain-English rule shown in the Steps panel.
 # Adding a new cipher later would only need a new entry here.
 ALGORITHMS = {
     "Caesar": {
         "encrypt": ciphers.caesar_encrypt,
         "decrypt": ciphers.caesar_decrypt,
+        "steps": ciphers.caesar_steps,
         "hint": "Whole number 1–25  (e.g. 3)",
+        "rule": ("Every letter moves forward by the key, the same amount each time. "
+                 "Letters are numbered A=0 to Z=25, and \"mod 26\" wraps Z back round to A. "
+                 "Decryption moves each letter back by the key."),
     },
     "Vigenère": {
         "encrypt": ciphers.vigenere_encrypt,
         "decrypt": ciphers.vigenere_decrypt,
+        "steps": ciphers.vigenere_steps,
         "hint": "Letters only A–Z  (e.g. LEMON)",
+        "rule": ("Each letter is shifted by the matching letter of the key (A=0 to Z=25), "
+                 "and the key repeats along the message. Non-letters are copied unchanged "
+                 "and do not use up a key letter. Decryption subtracts the same shifts."),
     },
 }
 
@@ -43,6 +58,7 @@ ACCENT = "#2f6fed"            # main button colour
 ACCENT_HOVER = "#2458c4"
 DARK_TEXT = "#1f2a44"
 MUTED_TEXT = "#6b7489"
+WARNING_TEXT = "#b45309"      # amber, for problems shown inside the Steps panel
 
 FONT = ("Segoe UI", 10)
 FONT_BOLD = ("Segoe UI", 10, "bold")
@@ -65,7 +81,8 @@ class EncryptionApp:
         self.algorithm = tk.StringVar(value="Caesar")
         self.key = tk.StringVar()
         self.hint = tk.StringVar(value=ALGORITHMS["Caesar"]["hint"])
-        self.status = tk.StringVar(value="Choose an algorithm, enter text and a key, then press Encrypt.")
+        self.status = tk.StringVar(value="Enter text and a key, then press Encrypt.")
+        self.steps_panel = None  # the "Show Steps" window, or None when it is closed
 
         self._setup_styles()
         self._build_widgets()
@@ -74,6 +91,12 @@ class EncryptionApp:
         self.root.update_idletasks()
         self.root.resizable(False, False)
         self._center_window()
+
+        # Live updates for the Steps panel: refresh whenever the text or key changes
+        self.plaintext_box.bind("<KeyRelease>", self.refresh_steps)
+        self.key.trace_add("write", self.refresh_steps)
+        # Keep the Steps panel beside the main window when the main window moves
+        self.root.bind("<Configure>", self._on_main_window_moved)
 
         self.plaintext_box.focus_set()
 
@@ -93,6 +116,7 @@ class EncryptionApp:
         style.configure("Section.TLabel", font=FONT_BOLD)
         style.configure("Hint.TLabel", foreground=MUTED_TEXT, font=FONT_HINT)
         style.configure("Status.TLabel", foreground=MUTED_TEXT)
+        style.configure("PanelTitle.TLabel", font=("Segoe UI", 14, "bold"))
 
         style.configure("TLabelframe", background=BG_COLOR, bordercolor=BORDER_COLOR)
         style.configure("TLabelframe.Label", background=BG_COLOR, foreground=DARK_TEXT, font=FONT_BOLD)
@@ -187,12 +211,15 @@ class EncryptionApp:
         frame, self.decrypted_box = self._make_text_box(main, read_only=True)
         frame.pack(fill="x", pady=(0, PAD))
 
-        # --- 8. Clear button + status line ---------------------------------
+        # --- 8. Clear button + Show Steps button + status line -------------
         bottom = ttk.Frame(main)
         bottom.pack(fill="x")
         ttk.Label(bottom, textvariable=self.status, style="Status.TLabel").pack(side="left")
         ttk.Button(bottom, text="Clear All", style="Secondary.TButton",
                    command=self.clear).pack(side="right")
+        self.steps_button = ttk.Button(bottom, text="Show Steps ▶", style="Secondary.TButton",
+                                       command=self.toggle_steps)
+        self.steps_button.pack(side="right", padx=(0, 8))
 
     def _center_window(self):
         """Place the window in the middle of the screen."""
@@ -231,6 +258,7 @@ class EncryptionApp:
         """Update the key hint when the user picks a different algorithm."""
         self.hint.set(ALGORITHMS[self.algorithm.get()]["hint"])
         self.status.set(f"{self.algorithm.get()} selected.")
+        self.refresh_steps()
 
     def encrypt(self):
         """Encrypt the plaintext box and show the result in the ciphertext box."""
@@ -270,7 +298,206 @@ class EncryptionApp:
         self._set_readonly_text(self.ciphertext_box, "")
         self._set_readonly_text(self.decrypted_box, "")
         self.status.set("All fields cleared.")
+        self.refresh_steps()
         self.plaintext_box.focus_set()
+
+    # ------------------------------------------------------------------
+    # "Show Steps" panel
+    # ------------------------------------------------------------------
+
+    def toggle_steps(self):
+        """Open the Steps panel if it is closed, or close it if it is open."""
+        if self.steps_panel is None:
+            self.steps_panel = StepsPanel(self)
+            self.steps_button.configure(text="Hide Steps ◀")
+            self.refresh_steps()
+        else:
+            self.steps_panel.window.destroy()
+            self.steps_panel = None
+            self.steps_button.configure(text="Show Steps ▶")
+
+    def refresh_steps(self, *_):
+        """Redraw the Steps panel with the current input (does nothing if it is closed)."""
+        if self.steps_panel is not None:
+            self.steps_panel.refresh(self.algorithm.get(),
+                                     self._get_text(self.plaintext_box),
+                                     self.key.get())
+
+    def _on_main_window_moved(self, event):
+        """Move the Steps panel along with the main window."""
+        # <Configure> also fires for every widget inside the window; we only
+        # care about the main window itself.
+        if event.widget is self.root and self.steps_panel is not None:
+            self.steps_panel.follow_main_window()
+
+
+class StepsPanel:
+    """
+    The "Show Steps" window. It docks beside the main window and explains,
+    character by character, how the current plaintext is encrypted and then
+    decrypted again. It refreshes live as the user types.
+
+    Every number comes from ciphers.caesar_steps / ciphers.vigenere_steps,
+    so this class only FORMATS the steps. It does no cipher maths itself.
+    """
+
+    WIDTH = 520       # panel width in pixels
+    GAP = 10          # space between the main window and the panel
+    MAX_CHARS = 40    # explain at most this many characters, to keep it readable
+
+    # How to name characters that are invisible in the step list
+    CHAR_NAMES = {" ": "space", "\n": "newline", "\t": "tab"}
+
+    def __init__(self, app):
+        self.app = app
+        self.window = tk.Toplevel(app.root)
+        self.window.title("How it works")
+        self.window.configure(bg=BG_COLOR)
+        self.window.transient(app.root)   # stays with the main window
+        self.window.minsize(380, 300)
+        # Closing the panel with its X button works like clicking "Hide Steps"
+        self.window.protocol("WM_DELETE_WINDOW", app.toggle_steps)
+
+        self.title = tk.StringVar()
+        self.rule = tk.StringVar()
+        self._build_widgets()
+        self.dock_beside_main_window()
+
+    def _build_widgets(self):
+        frame = ttk.Frame(self.window, padding=PAD * 2)
+        frame.pack(fill="both", expand=True)
+
+        ttk.Label(frame, textvariable=self.title, style="PanelTitle.TLabel").pack(anchor="w")
+        ttk.Label(frame, textvariable=self.rule, wraplength=self.WIDTH - 4 * PAD,
+                  justify="left").pack(anchor="w", pady=(4, PAD))
+        # Packed before the text box (at the bottom) so the text box cannot push it away
+        ttk.Label(frame, text="Updates live as you change the text, key or algorithm.",
+                  style="Status.TLabel").pack(side="bottom", anchor="w", pady=(6, 0))
+
+        box_frame = ttk.Frame(frame)
+        box_frame.pack(fill="both", expand=True)
+        self.text = tk.Text(
+            box_frame, wrap="none", font=("Consolas", 10), bg=TEXT_BG, fg=DARK_TEXT,
+            relief="flat", padx=10, pady=8,
+            highlightthickness=1, highlightbackground=BORDER_COLOR,
+        )
+        scrollbar = ttk.Scrollbar(box_frame, orient="vertical", command=self.text.yview)
+        self.text.configure(yscrollcommand=scrollbar.set)
+        self.text.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+
+        # Text styles ("tags") used when writing into the box
+        self.text.tag_configure("heading", font=FONT_BOLD, spacing1=8, spacing3=4)
+        self.text.tag_configure("char", foreground=ACCENT, font=("Consolas", 10, "bold"))
+        self.text.tag_configure("muted", foreground=MUTED_TEXT)
+        self.text.tag_configure("warning", foreground=WARNING_TEXT, font=FONT_BOLD)
+        self.text.configure(state="disabled")
+
+    # --- Positioning ------------------------------------------------------
+
+    def dock_beside_main_window(self):
+        """Open the panel to the right of the main window, sliding the main window left if needed."""
+        root = self.app.root
+        root.update_idletasks()
+        screen_width = root.winfo_screenwidth()
+        pair_width = self._main_window_outer_width() + self.GAP + self.WIDTH
+
+        if root.winfo_x() + pair_width > screen_width:      # not enough room on the right
+            root.geometry(f"+{max(0, screen_width - pair_width)}+{root.winfo_y()}")
+            root.update_idletasks()
+
+        x = root.winfo_x() + self._main_window_outer_width() + self.GAP
+        self.window.geometry(f"{self.WIDTH}x{root.winfo_height()}+{x}+{root.winfo_y()}")
+
+    def follow_main_window(self):
+        """Keep the panel next to the main window after the main window is moved."""
+        root = self.app.root
+        x = root.winfo_x() + self._main_window_outer_width() + self.GAP
+        self.window.geometry(f"+{x}+{root.winfo_y()}")
+
+    def _main_window_outer_width(self):
+        """Width of the main window including its left and right borders."""
+        root = self.app.root
+        border = root.winfo_rootx() - root.winfo_x()
+        return root.winfo_width() + 2 * border
+
+    # --- Content ----------------------------------------------------------
+
+    def refresh(self, algorithm, plaintext, key):
+        """Rebuild the explanation for the current algorithm, text and key."""
+        info = ALGORITHMS[algorithm]
+        self.title.set(f"How {algorithm} works")
+        self.rule.set(info["rule"])
+
+        self.text.configure(state="normal")
+        self.text.delete("1.0", "end")
+        try:
+            # Encrypt the plaintext, then decrypt the result again, step by step
+            encrypt_steps = info["steps"](plaintext, key)
+            ciphertext = "".join(step["result"] for step in encrypt_steps)
+            decrypt_steps = info["steps"](ciphertext, key, decrypt=True)
+        except ValueError as error:
+            # While the user is still typing, show the problem here (no popup)
+            self.text.insert("end", f"⚠ {error}", "warning")
+        else:
+            if algorithm == "Caesar":
+                self._write_alphabet(key)
+            self._write_alignment(algorithm, encrypt_steps)
+            self._write_steps(algorithm, "1) Encryption: plaintext → ciphertext", encrypt_steps, "+")
+            self._write_steps(algorithm, "2) Decryption: ciphertext → plaintext", decrypt_steps, "-")
+        self.text.configure(state="disabled")
+
+    def _write_alphabet(self, key):
+        """Caesar only: show the whole alphabet and where each letter goes."""
+        alphabet = string.ascii_uppercase
+        shifted = ciphers.caesar_encrypt(alphabet, key)
+        self.text.insert("end", f"Alphabet shifted by {key.strip()}\n", "heading")
+        self.text.insert("end", "  Plain : ", "muted", alphabet + "\n", "",
+                         "  Cipher: ", "muted", shifted + "\n", "char")
+
+    def _write_alignment(self, algorithm, steps):
+        """Show the message, the key letter used for each letter, and the result, lined up."""
+        shown = steps[:self.MAX_CHARS]
+        visible = {"\n": "↵", "\t": "⇥"}   # one-character symbols keep the columns aligned
+
+        text_row = "".join(visible.get(s["char"], s["char"]) for s in shown)
+        result_row = "".join(visible.get(s["result"], s["result"]) for s in shown)
+
+        self.text.insert("end", "Your message\n", "heading")
+        self.text.insert("end", "  Text  : ", "muted", text_row + "\n")
+        if algorithm == "Vigenère":
+            key_row = "".join(s["key_letter"] or " " for s in shown)
+            self.text.insert("end", "  Key   : ", "muted", key_row + "\n", "muted")
+        self.text.insert("end", "  Result: ", "muted", result_row + "\n", "char")
+
+        if len(steps) > self.MAX_CHARS:
+            self.text.insert("end", f"  (showing the first {self.MAX_CHARS} of {len(steps)} characters)\n",
+                             "muted")
+
+    def _write_steps(self, algorithm, heading, steps, sign):
+        """Write one line per character, e.g.  H   ( 7 + 3) mod 26 = 10  →  K"""
+        self.text.insert("end", heading + "\n", "heading")
+        for step in steps[:self.MAX_CHARS]:
+            if step["is_letter"]:
+                key_part = ""
+                if step["key_letter"]:                       # Vigenère: which key letter is used
+                    key_part = f"key {step['key_letter']}={step['shift']:<2}  "
+                maths = (f"({step['old_position']:>2} {sign} {step['shift']:>2}) mod 26 "
+                         f"= {step['new_position']:>2}")
+                self.text.insert("end", f"  {step['char']:<7}", "char",
+                                 key_part, "muted",
+                                 maths, "",
+                                 "  →  ", "muted",
+                                 step["result"] + "\n", "char")
+            else:
+                name = self.CHAR_NAMES.get(step["char"], step["char"])
+                note = "not a letter, copied as-is"
+                if algorithm == "Vigenère":
+                    note += " (key stays)"
+                self.text.insert("end", f"  {name:<7}", "char", note + "\n", "muted")
+
+        if len(steps) > self.MAX_CHARS:
+            self.text.insert("end", f"  ... {len(steps) - self.MAX_CHARS} more characters\n", "muted")
 
 
 def main():
