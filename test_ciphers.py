@@ -109,7 +109,8 @@ class TestVigenereCipher(unittest.TestCase):
 
     # 5. Invalid key raises ValueError (with the exact message)
     def test_invalid_key_raises_error(self):
-        for bad_key in ["key1", "a b", "LEM-ON", "123", "café"]:
+        # "ß" and "ı" are not A-Z, even though they become "SS" / "I" when uppercased
+        for bad_key in ["key1", "a b", "LEM-ON", "123", "café", "ß", "ı"]:
             with self.subTest(key=bad_key):
                 with self.assertRaises(ValueError) as ctx:
                     vigenere_encrypt("HELLO", bad_key)

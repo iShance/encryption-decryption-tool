@@ -101,12 +101,16 @@ All validation happens in `ciphers.py`, which raises a `ValueError` with one of 
 
 | Situation | Message |
 |-----------|---------|
-| Text is empty | Please enter text to encrypt/decrypt. |
+| Text is empty (or contains only spaces/newlines) | Please enter text to encrypt/decrypt. |
 | Key is empty | Please enter a key. |
 | Caesar key invalid | Caesar key must be a whole number between 1 and 25. |
 | Vigenère key invalid | Vigenère key must contain letters only (A–Z). |
 
 The GUI catches the `ValueError` and shows its message in a popup.
+
+Text that contains only spaces or newlines also counts as empty, because there
+is nothing to encrypt. The text itself is never trimmed, so spaces inside a
+real message are kept in the output.
 
 ## Test cases
 

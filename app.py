@@ -118,7 +118,7 @@ class EncryptionApp:
         """
         frame = ttk.Frame(parent)
         text = tk.Text(
-            frame, height=5, width=64, wrap="word", font=FONT_MONO,
+            frame, height=3, width=64, wrap="word", font=FONT_MONO,
             bg=READONLY_BG if read_only else TEXT_BG, fg=DARK_TEXT,
             relief="flat", padx=8, pady=6,
             highlightthickness=1, highlightbackground=BORDER_COLOR, highlightcolor=ACCENT,
@@ -132,6 +132,19 @@ class EncryptionApp:
         if read_only:
             text.configure(state="disabled")
         return frame, text
+
+    def _section_header(self, parent, title, button_text=None, command=None):
+        """
+        A row with a section title on the left and (optionally) an action
+        button on the right, e.g.  "Plaintext ............ [Encrypt]".
+        Putting the button on the title row keeps the window compact.
+        """
+        row = ttk.Frame(parent)
+        row.pack(fill="x", pady=(PAD // 2, 4))
+        ttk.Label(row, text=title, style="Section.TLabel").pack(side="left", anchor="s")
+        if button_text:
+            ttk.Button(row, text=button_text, style="Accent.TButton",
+                       command=command).pack(side="right")
 
     def _build_widgets(self):
         """Create and place every widget in the window."""
@@ -160,23 +173,19 @@ class EncryptionApp:
             row=1, column=3, sticky="w", padx=(PAD, 0), pady=(PAD, 0))
 
         # --- 2. Plaintext input + 4. Encrypt button ------------------------
-        ttk.Label(main, text="Plaintext", style="Section.TLabel").pack(anchor="w")
+        self._section_header(main, "Plaintext", "Encrypt", self.encrypt)
         frame, self.plaintext_box = self._make_text_box(main, read_only=False)
-        frame.pack(fill="x", pady=(4, 6))
-        ttk.Button(main, text="Encrypt  ▼", style="Accent.TButton",
-                   command=self.encrypt).pack(anchor="e", pady=(0, PAD))
+        frame.pack(fill="x")
 
         # --- 5. Ciphertext output + 6. Decrypt button ----------------------
-        ttk.Label(main, text="Ciphertext (read-only)", style="Section.TLabel").pack(anchor="w")
+        self._section_header(main, "Ciphertext (read-only)", "Decrypt", self.decrypt)
         frame, self.ciphertext_box = self._make_text_box(main, read_only=True)
-        frame.pack(fill="x", pady=(4, 6))
-        ttk.Button(main, text="Decrypt  ▼", style="Accent.TButton",
-                   command=self.decrypt).pack(anchor="e", pady=(0, PAD))
+        frame.pack(fill="x")
 
         # --- 7. Decrypted text output --------------------------------------
-        ttk.Label(main, text="Decrypted Text (read-only)", style="Section.TLabel").pack(anchor="w")
+        self._section_header(main, "Decrypted Text (read-only)")
         frame, self.decrypted_box = self._make_text_box(main, read_only=True)
-        frame.pack(fill="x", pady=(4, PAD))
+        frame.pack(fill="x", pady=(0, PAD))
 
         # --- 8. Clear button + status line ---------------------------------
         bottom = ttk.Frame(main)

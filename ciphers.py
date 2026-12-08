@@ -119,12 +119,15 @@ def validate_vigenere_key(key):
         * must contain English letters A-Z only (case-insensitive):
           no digits, no spaces inside, no symbols
     """
-    key = _clean_key(key).upper()
+    key = _clean_key(key)
 
+    # Check BEFORE converting to uppercase: some non-English letters turn
+    # into English ones when uppercased (e.g. "ß" -> "SS"), and those must
+    # still be rejected.
     for ch in key:
-        if not _is_upper(ch):
+        if not (_is_upper(ch) or _is_lower(ch)):
             raise ValueError(VIGENERE_KEY_MSG)
-    return key
+    return key.upper()
 
 
 # ---------------------------------------------------------------------------
