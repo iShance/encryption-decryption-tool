@@ -28,6 +28,11 @@ The Show Steps button opens a second window next to the app that goes through
 the encryption and decryption letter by letter, for example
 `H ( 7 + 3) mod 26 = 10 → K`. It updates while you type.
 
+On a tablet or phone (for example with Pydroid 3 on Android) the app fills the
+whole screen, so there is no room for a second window. There the steps are
+shown inside the main window instead: on the right in landscape, and below the
+buttons in portrait.
+
 ![Steps window](docs/steps-panel.png)
 
 ## Running the tests

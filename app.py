@@ -1,4 +1,6 @@
+import os
 import string
+import sys
 import tkinter as tk
 from tkinter import ttk, messagebox
 
@@ -36,6 +38,14 @@ FONT_HINT = ("Segoe UI", 9, "italic")
 FONT_MONO = ("Consolas", 11)
 
 PAD = 12
+
+TEXT_BOX_WIDTH = 64
+NARROW_TEXT_BOX_WIDTH = 40
+
+
+def running_on_android():
+    # True in Pydroid 3 and other Python apps on Android
+    return hasattr(sys, "getandroidapilevel") or "ANDROID_ROOT" in os.environ
 
 
 class EncryptionApp:
@@ -91,7 +101,7 @@ class EncryptionApp:
     def _make_text_box(self, parent, read_only):
         frame = ttk.Frame(parent)
         text = tk.Text(
-            frame, height=3, width=64, wrap="word", font=FONT_MONO,
+            frame, height=3, width=TEXT_BOX_WIDTH, wrap="word", font=FONT_MONO,
             bg=READONLY_BG if read_only else TEXT_BG, fg=DARK_TEXT,
             relief="flat", padx=8, pady=6,
             highlightthickness=1, highlightbackground=BORDER_COLOR, highlightcolor=ACCENT,
@@ -117,6 +127,7 @@ class EncryptionApp:
     def _build_widgets(self):
         main = ttk.Frame(self.root, padding=PAD * 2)
         main.pack(fill="both", expand=True)
+        self.main_frame = main
 
         ttk.Label(main, text="Encryption & Decryption Tool", style="Title.TLabel").pack(
             anchor="w", pady=(0, PAD))
@@ -146,6 +157,8 @@ class EncryptionApp:
         self._section_header(main, "Decrypted Text")
         frame, self.decrypted_box = self._make_text_box(main, read_only=True)
         frame.pack(fill="x", pady=(0, PAD))
+
+        self.text_boxes = [self.plaintext_box, self.ciphertext_box, self.decrypted_box]
 
         bottom = ttk.Frame(main)
         bottom.pack(fill="x")
@@ -218,13 +231,41 @@ class EncryptionApp:
 
     def toggle_steps(self):
         if self.steps_panel is None:
-            self.steps_panel = StepsPanel(self)
+            self.steps_panel = StepsPanel(self, inside=self._no_room_for_second_window())
             self.steps_button.configure(text="Hide Steps")
             self.refresh_steps()
         else:
-            self.steps_panel.window.destroy()
+            self.steps_panel.close()
             self.steps_panel = None
             self.steps_button.configure(text="Show Steps")
+
+    def _no_room_for_second_window(self):
+        # On a tablet or phone the app fills the whole screen, so a second
+        # window would open off the screen
+        self.root.update_idletasks()
+        fills_screen = self.root.winfo_width() >= self.root.winfo_screenwidth()
+        return running_on_android() or fills_screen
+
+    def show_panel_inside(self, panel_frame):
+        landscape = self.root.winfo_width() >= self.root.winfo_height()
+        if landscape:
+            # steps on the right, text boxes made narrower to make room
+            for box in self.text_boxes:
+                box.configure(width=NARROW_TEXT_BOX_WIDTH)
+            self.main_frame.pack_configure(side="left", fill="y", expand=False)
+            panel_frame.configure(padding=(0, PAD * 2, PAD * 2, PAD * 2))
+            panel_frame.pack(side="left", fill="both", expand=True)
+        else:
+            # steps below
+            self.main_frame.pack_configure(side="top", fill="x", expand=False)
+            panel_frame.configure(padding=(PAD * 2, 0, PAD * 2, PAD * 2))
+            panel_frame.pack(side="top", fill="both", expand=True)
+
+    def remove_panel_inside(self, panel_frame):
+        panel_frame.destroy()
+        for box in self.text_boxes:
+            box.configure(width=TEXT_BOX_WIDTH)
+        self.main_frame.pack_configure(side="top", fill="both", expand=True)
 
     def refresh_steps(self, *_):
         if self.steps_panel is not None:
@@ -246,29 +287,44 @@ class StepsPanel:
 
     CHAR_NAMES = {" ": "space", "\n": "newline", "\t": "tab"}
 
-    def __init__(self, app):
+    def __init__(self, app, inside=False):
         self.app = app
-        self.window = tk.Toplevel(app.root)
-        self.window.title("Steps")
-        self.window.configure(bg=BG_COLOR)
-        self.window.transient(app.root)
-        self.window.minsize(380, 300)
-        self.window.protocol("WM_DELETE_WINDOW", app.toggle_steps)
-
+        self.inside = inside
         self.title = tk.StringVar()
-        self._build_widgets()
-        self.dock_beside_main_window()
 
-    def _build_widgets(self):
-        frame = ttk.Frame(self.window, padding=PAD * 2)
-        frame.pack(fill="both", expand=True)
+        if inside:
+            # a panel inside the main window (tablet / phone)
+            self.window = None
+            self.frame = ttk.Frame(app.root)
+            self._build_widgets(self.frame)
+            app.show_panel_inside(self.frame)
+        else:
+            # a second window next to the main one (computer)
+            self.window = tk.Toplevel(app.root)
+            self.window.title("Steps")
+            self.window.configure(bg=BG_COLOR)
+            self.window.transient(app.root)
+            self.window.minsize(380, 300)
+            self.window.protocol("WM_DELETE_WINDOW", app.toggle_steps)
 
+            self.frame = ttk.Frame(self.window, padding=PAD * 2)
+            self.frame.pack(fill="both", expand=True)
+            self._build_widgets(self.frame)
+            self.dock_beside_main_window()
+
+    def close(self):
+        if self.inside:
+            self.app.remove_panel_inside(self.frame)
+        else:
+            self.window.destroy()
+
+    def _build_widgets(self, frame):
         ttk.Label(frame, textvariable=self.title, style="PanelTitle.TLabel").pack(anchor="w", pady=(0, PAD))
 
         box_frame = ttk.Frame(frame)
         box_frame.pack(fill="both", expand=True)
         self.text = tk.Text(
-            box_frame, wrap="none", font=("Consolas", 10), bg=TEXT_BG, fg=DARK_TEXT,
+            box_frame, width=40, height=10, wrap="none", font=("Consolas", 10), bg=TEXT_BG, fg=DARK_TEXT,
             relief="flat", padx=10, pady=8,
             highlightthickness=1, highlightbackground=BORDER_COLOR,
         )
@@ -297,6 +353,8 @@ class StepsPanel:
         self.window.geometry(f"{self.WIDTH}x{root.winfo_height()}+{x}+{root.winfo_y()}")
 
     def follow_main_window(self):
+        if self.inside:
+            return
         root = self.app.root
         x = root.winfo_x() + self._main_window_outer_width() + self.GAP
         self.window.geometry(f"+{x}+{root.winfo_y()}")
@@ -308,7 +366,7 @@ class StepsPanel:
 
     def refresh(self, algorithm, plaintext, key):
         info = ALGORITHMS[algorithm]
-        self.title.set(algorithm)
+        self.title.set(f"Steps: {algorithm}" if self.inside else algorithm)
 
         self.text.configure(state="normal")
         self.text.delete("1.0", "end")
